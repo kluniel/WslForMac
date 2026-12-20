@@ -230,7 +230,7 @@ private func runAttached(_ executable: String, _ arguments: [String]) throws {
 
 private func runMachine(name: String?, arguments: [String]) throws {
     let container = try executable("container")
-    var command = ["machine", "run", "-i", "-t"]
+    var command = ["machine", "run"]
     if let name { command += ["-n", name] }
     command += arguments
     // Keep the shell's foreground process group so container can read the terminal.
