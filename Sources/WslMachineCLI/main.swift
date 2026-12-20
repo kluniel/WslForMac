@@ -46,7 +46,7 @@ private enum AppError: Error, CustomStringConvertible {
         switch self {
         case .usage(let text), .invalid(let text): return text
         case .command(let command, let status, let output):
-            return "명령 실패 (\(status)): \(command)\n\(output)"
+            return "Command failed (\(status)): \(command)\n\(output)"
         }
     }
 }
@@ -86,7 +86,7 @@ private func executable(_ name: String) throws -> String {
     }
     let fallback = "/usr/local/bin/\(name)"
     if FileManager.default.isExecutableFile(atPath: fallback) { return fallback }
-    throw AppError.invalid("\(name) 실행 파일을 찾을 수 없습니다.")
+    throw AppError.invalid("Executable not found: \(name).")
 }
 
 private func loadManifest() async throws -> DistroManifest {
@@ -98,7 +98,7 @@ private func imageReference(_ name: String) throws -> String {
     let normalized = name.lowercased()
     guard !normalized.isEmpty,
           normalized.range(of: "^[a-z0-9]+([._-][a-z0-9]+)*$", options: .regularExpression) != nil else {
-        throw AppError.invalid("이미지 이름은 소문자 영문자·숫자와 '.', '_' 또는 '-'만 사용할 수 있습니다.")
+        throw AppError.invalid("Image names may contain only lowercase letters, numbers, '.', '_' or '-'.")
     }
     return "\(normalized):latest"
 }
@@ -106,17 +106,17 @@ private func imageReference(_ name: String) throws -> String {
 private func ensureMachineNameAvailable(_ name: String, container: String) throws {
     let data = try run(container, ["machine", "list", "--format", "json"])
     guard let machines = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-        throw AppError.invalid("container machine 목록을 해석할 수 없습니다.")
+        throw AppError.invalid("Unable to parse the container machine list.")
     }
     if machines.contains(where: { ($0["id"] as? String) == name }) {
-        throw AppError.invalid("container machine 이름이 이미 사용 중입니다: \(name)")
+        throw AppError.invalid("Container machine name is already in use: \(name)")
     }
 }
 
 private func setDefaultIfOnlyMachine(_ name: String, container: String) throws {
     let data = try run(container, ["machine", "list", "--format", "json"])
     guard let machines = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-        throw AppError.invalid("container machine 목록을 해석할 수 없습니다.")
+        throw AppError.invalid("Unable to parse the container machine list.")
     }
     if machines.count == 1 {
         try run(container, ["machine", "set-default", name])
@@ -126,7 +126,7 @@ private func setDefaultIfOnlyMachine(_ name: String, container: String) throws {
 private func imageIsInstalled(_ reference: String, container: String) throws -> Bool {
     let data = try run(container, ["image", "list", "--format", "json"])
     guard let images = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-        throw AppError.invalid("container image 목록을 해석할 수 없습니다.")
+        throw AppError.invalid("Unable to parse the container image list.")
     }
     return images.contains {
         guard let name = $0["name"] as? String else { return false }
@@ -146,17 +146,17 @@ private func rootfsArchive(from downloaded: URL, in directory: URL) throws -> UR
             return file
         }
     }
-    throw AppError.invalid("다운로드 패키지 안에서 install.tar 또는 install.tar.gz를 찾지 못했습니다.")
+    throw AppError.invalid("Could not find install.tar or install.tar.gz in the downloaded package.")
 }
 
 private func installDistro(_ distroName: String, machineName requestedName: String?, _ arch: String, noBoot: Bool) async throws {
     guard arch == "amd64" || arch == "arm64" else {
-        throw AppError.invalid("아키텍처는 amd64 또는 arm64여야 합니다.")
+        throw AppError.invalid("Architecture must be amd64 or arm64.")
     }
     let container = try executable("container")
     let manifest = try await loadManifest()
     guard let distro = manifest.distros.first(where: { $0.name.caseInsensitiveCompare(distroName) == .orderedSame }) else {
-        throw AppError.invalid("배포판을 찾을 수 없습니다: \(distroName). '--list --online'으로 목록을 확인하세요.")
+        throw AppError.invalid("Distribution not found: \(distroName). Check the available distributions with '--list --online'.")
     }
     let machineName = requestedName ?? distro.name
     try ensureMachineNameAvailable(machineName, container: container)
@@ -166,19 +166,19 @@ private func installDistro(_ distroName: String, machineName requestedName: Stri
     if !imageAlreadyInstalled {
         guard let download = arch == "arm64" ? distro.arm64URL : distro.amd64URL,
               let url = URL(string: download.url) else {
-            throw AppError.invalid("\(distroName)는 \(arch) 아키텍처 다운로드를 제공하지 않습니다.")
+            throw AppError.invalid("\(distroName) does not provide a download for the \(arch) architecture.")
         }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
 
         let downloaded = temporary.appendingPathComponent(url.lastPathComponent)
-        print("배포판 다운로드 중: \(distro.name) (\(arch))")
+        print("Downloading distribution: \(distro.name) (\(arch))")
         let curl = try executable("curl")
         try runAttached(curl, ["--fail", "--location", "--progress-bar", "--output", downloaded.path, url.absoluteString])
         if let expected = download.sha256?.lowercased().replacingOccurrences(of: "0x", with: "") {
             guard try sha256(of: downloaded) == expected else {
-                throw AppError.invalid("다운로드 파일의 SHA-256이 manifest와 일치하지 않습니다.")
+                throw AppError.invalid("The downloaded file's SHA-256 does not match the manifest.")
             }
         }
 
@@ -192,10 +192,10 @@ private func installDistro(_ distroName: String, machineName requestedName: Stri
         try FileManager.default.createDirectory(at: context, withIntermediateDirectories: true)
         try Data("FROM scratch\nADD rootfs.tar /\n".utf8).write(to: context.appendingPathComponent("Dockerfile"))
         try FileManager.default.copyItem(at: archive, to: context.appendingPathComponent("rootfs.tar"))
-        print("컨테이너 이미지 빌드 중: \(image)")
+        print("Building container image: \(image)")
         try run(container, ["build", "--progress", "auto", "--platform", "linux/\(arch)", "--tag", image, context.path])
     } else {
-        print("이미 설치된 이미지 사용: \(image) (다운로드 및 빌드 생략)")
+        print("Using already-installed image: \(image) (skipping download and build)")
     }
 
     var createArguments = ["machine", "create", "--name", machineName, "--arch", arch]
@@ -203,7 +203,7 @@ private func installDistro(_ distroName: String, machineName requestedName: Stri
     createArguments.append(image)
     try run(container, createArguments)
     try setDefaultIfOnlyMachine(machineName, container: container)
-    print("이미지: \(image)")
+    print("Image: \(image)")
     print("container machine: \(machineName)")
 }
 
@@ -238,22 +238,22 @@ private struct WslMachineCLI {
                 try runMachine(name: nil, arguments: [])
                 return
             }
-            guard let command = args.first else { throw AppError.usage("사용법: wsl [--distribution <machine>] | --list [--online] | --install <배포판> [--name <machine>] [--arch amd64|arm64] [--no-boot] | --update") }
+            guard let command = args.first else { throw AppError.usage("Usage: wsl [--distribution <machine>] | --list [--online] | --install <distribution> [--name <machine>] [--arch amd64|arm64] [--no-boot] | --update") }
             switch command {
             case "--unregister":
-                guard args.count == 2 else { throw AppError.usage("사용법: wsl --unregister <machine>") }
+                guard args.count == 2 else { throw AppError.usage("Usage: wsl --unregister <machine>") }
                 let container = try executable("container")
                 try run(container, ["machine", "rm", args[1]])
             case "--terminate", "-t":
-                guard args.count == 2 else { throw AppError.usage("사용법: wsl --terminate <machine> (또는 -t <machine>)") }
+                guard args.count == 2 else { throw AppError.usage("Usage: wsl --terminate <machine> (or -t <machine>)") }
                 let container = try executable("container")
                 try run(container, ["machine", "stop", args[1]])
             case "--set-default", "-s":
-                guard args.count == 2 else { throw AppError.usage("사용법: wsl --set-default <machine> (또는 -s <machine>)") }
+                guard args.count == 2 else { throw AppError.usage("Usage: wsl --set-default <machine> (or -s <machine>)") }
                 let container = try executable("container")
                 try run(container, ["machine", "set-default", args[1]])
             case "--update":
-                guard args.count == 1 else { throw AppError.usage("사용법: wsl --update") }
+                guard args.count == 1 else { throw AppError.usage("Usage: wsl --update") }
                 let container = try executable("container")
                 try runAttached(container, ["--version"])
                 try runAttached(container, ["system", "stop"])
@@ -262,12 +262,12 @@ private struct WslMachineCLI {
                 try runAttached(container, ["--version"])
             case "--distribution", "-d":
                 guard args.count >= 2 else {
-                    throw AppError.usage("사용법: wsl --distribution <machine> [command args...]")
+                    throw AppError.usage("Usage: wsl --distribution <machine> [command args...]")
                 }
                 try runMachine(name: args[1], arguments: Array(args.dropFirst(2)))
             case "--list", "-l":
                 guard args.count == 1 || (args.count == 2 && args[1] == "--online") else {
-                    throw AppError.usage("사용법: wsl --list [--online]")
+                    throw AppError.usage("Usage: wsl --list [--online]")
                 }
                 if args.count == 1 {
                     let container = try executable("container")
@@ -281,7 +281,7 @@ private struct WslMachineCLI {
                 }
             case "--install":
                 guard args.count >= 2 else {
-                    throw AppError.usage("사용법: wsl --install <배포판> [--name <machine>] [--arch amd64|arm64] [--no-boot]")
+                    throw AppError.usage("Usage: wsl --install <distribution> [--name <machine>] [--arch amd64|arm64] [--no-boot]")
                 }
                 var name: String?
                 var arch = "arm64"
@@ -299,7 +299,7 @@ private struct WslMachineCLI {
                         noBoot = true
                         index += 1
                     default:
-                        throw AppError.usage("알 수 없거나 값이 빠진 옵션입니다: \(args[index])")
+                        throw AppError.usage("Unknown option or missing value: \(args[index])")
                     }
                 }
                 try await installDistro(args[1], machineName: name, arch, noBoot: noBoot)
@@ -307,7 +307,7 @@ private struct WslMachineCLI {
                 try runMachine(name: nil, arguments: args)
             }
         } catch {
-            fputs("오류: \(error)\n", stderr)
+            fputs("Error: \(error)\n", stderr)
             exit(1)
         }
     }
