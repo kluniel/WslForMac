@@ -230,10 +230,14 @@ private func runAttached(_ executable: String, _ arguments: [String]) throws {
 
 private func runMachine(name: String?, arguments: [String]) throws {
     let container = try executable("container")
-    var command = ["machine", "run"]
+    var command = ["machine", "run", "-i", "-t"]
     if let name { command += ["-n", name] }
     command += arguments
-    try runAttached(container, command)
+    // Keep the shell's foreground process group so container can read the terminal.
+    var argv = ([container] + command).map { strdup($0) } + [nil]
+    defer { argv.forEach { free($0) } }
+    execv(container, &argv)
+    throw AppError.invalid("Cannot execute \(container): \(String(cString: strerror(errno)))")
 }
 
 @main
