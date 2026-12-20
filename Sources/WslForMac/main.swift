@@ -129,7 +129,8 @@ private func imageIsInstalled(_ reference: String, container: String) throws -> 
         throw AppError.invalid("Unable to parse the container image list.")
     }
     return images.contains {
-        guard let name = $0["name"] as? String else { return false }
+        let configuration = $0["configuration"] as? [String: Any]
+        guard let name = (configuration?["name"] as? String) ?? ($0["name"] as? String) else { return false }
         let normalized = name.lowercased()
         return normalized == "docker.io/library/\(reference)" || normalized == reference.lowercased()
     }
