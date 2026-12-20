@@ -128,11 +128,17 @@ private func imageIsInstalled(_ reference: String, container: String) throws -> 
     guard let images = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
         throw AppError.invalid("Unable to parse the container image list.")
     }
+    print("Image check: reference=\(reference), installed count=\(images.count)")
     return images.contains {
         let configuration = $0["configuration"] as? [String: Any]
-        guard let name = (configuration?["name"] as? String) ?? ($0["name"] as? String) else { return false }
+        guard let name = (configuration?["name"] as? String) ?? ($0["name"] as? String) else {
+            print("Image check: name missing; entry=\($0)")
+            return false
+        }
         let normalized = name.lowercased()
-        return normalized == "docker.io/library/\(reference)" || normalized == reference.lowercased()
+        let matches = normalized == "docker.io/library/\(reference)" || normalized == reference.lowercased()
+        print("Image check: reference=\(reference), installed=\(name), normalized=\(normalized), matches=\(matches)")
+        return matches
     }
 }
 
